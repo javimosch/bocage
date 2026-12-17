@@ -1,7 +1,11 @@
+<p align="center"><img src="docs/icon.svg" width="112" alt="bocage icon"></p>
+
 # bocage
 
 Trees, bushes and rocks for your game, from a few lines of text. One small native binary writes low-poly `.glb` models with three
 levels of detail, vertex colours and a wind weight per vertex. No textures. Same text, same bytes.
+
+**[Website](https://javimosch.github.io/bocage/)**
 
 **Experimental (0.1).** Built for Godot 4 (the viewer and the shader); the `.glb` files are plain glTF 2.0 and open anywhere. Tested by
 rendering in Godot 4.7 only, on one machine.
@@ -53,8 +57,8 @@ godot --path godot --write-movie out.png --fixed-fps 10 --quit-after 4 -- MODELS
 ## Limits
 
 - Stylised low poly. Foliage is clusters of faceted blobs, not leaves; there are no textures and no alpha cards.
-- The poplar is still more of a lollipop than a column, and the lowest level of detail is deliberately crude.
-- Triangle counts (full / lod1 / lod2): oak 3.6k / 0.8k / 70, pine 110 / 56 / 36, boulder 112 / 28 / 8. Not benchmarked in a game yet.
+- The poplar is a column of leaf clusters and still rough; the lowest level of detail is deliberately crude.
+- Triangle counts (full / lod1 / lod2): oak 3.6k / 0.8k / 70, poplar 5.1k / 1.6k / 72, pine 110 / 56 / 36, boulder 112 / 28 / 8. Not benchmarked in a game yet.
 - Wind is only the weight and a sample shader; nothing here has been measured for frame cost.
 
 ## Build and test

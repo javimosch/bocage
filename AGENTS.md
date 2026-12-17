@@ -8,6 +8,7 @@ bocage: trees, bushes and rocks as `.glb`, from text. Written in machin (MFL), o
 - `gen.src` presets (text recipes in `preset_text`) and the rock / tree / bush generators.
 - `main.src` the CLI: `make`, `presets`, `guide`, `help-json`, `version`, plus `telemetry.src` and `update.src` (same modules as refrain and etincelle, renamed).
 - `godot/` the shader (`bocage.gdshader`) and a viewer project that renders a folder of models to PNG frames.
+- `docs/` the GitHub Pages site; `tools/site.py STATS.json OAK.json` rebuilds `docs/index.html` from real `bocage make` output (stats: name -> kind, h, w, t, lod_m). Images come from the Godot viewer (`square` for the gallery tiles).
 - `tests/cli.sh` all tests; `tests/check_glb.py` validates a glTF file.
 
 ## Build and verify

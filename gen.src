@@ -54,7 +54,7 @@ func preset_text(kind, name) (t) {
     if kind == "rock" {
         if name == "boulder" { t = "size=1.3,sx=1,sy=0.8,sz=0.9,flat=0.35,amp=0.28,freq=1.4,smooth=0,strata=0,moss=0,cr=0.42,cg=0.40,cb=0.37,lvl=2" } else if name == "slab" { t = "size=1.8,sx=1,sy=0.22,sz=0.8,flat=0.5,amp=0.1,freq=1.8,smooth=0,strata=0.7,moss=0,cr=0.52,cg=0.47,cb=0.40,lvl=2" } else if name == "pebble" { t = "size=0.25,sx=1,sy=0.7,sz=0.85,flat=0.3,amp=0.2,freq=1.6,smooth=0.7,strata=0,moss=0,cr=0.50,cg=0.48,cb=0.45,lvl=1" } else if name == "spire" { t = "size=2.2,sx=0.3,sy=1,sz=0.35,flat=0.2,amp=0.22,freq=1.8,smooth=0,strata=0.35,moss=0,cr=0.36,cg=0.35,cb=0.38,lvl=2" } else if name == "mossy" { t = "size=1.1,sx=1,sy=0.75,sz=0.9,flat=0.35,amp=0.3,freq=1.4,smooth=0.15,strata=0,moss=0.55,cr=0.40,cg=0.39,cb=0.36,lvl=2" }
     } else if kind == "tree" {
-        if name == "oak" { t = "mode=1,tf=0.26,bl=0.24,h=7,leaf=0.2,kids=3,depth=3,spread=1.0,trunk=0.045,lr=0.30,lg=0.48,lb=0.14,br=0.36,bg=0.27,bb=0.18,cvar=0.16,density=1,lean=0.05" } else if name == "birch" { t = "mode=1,tf=0.3,bl=0.2,h=8,leaf=0.13,kids=3,depth=3,spread=0.7,trunk=0.028,lr=0.40,lg=0.54,lb=0.18,br=0.74,bg=0.72,bb=0.66,cvar=0.18,density=1,lean=0.1" } else if name == "poplar" { t = "mode=1,tf=0.1,bl=0.17,h=10,leaf=0.085,kids=3,depth=4,spread=0.3,trunk=0.03,lr=0.30,lg=0.48,lb=0.15,br=0.40,bg=0.34,bb=0.28,cvar=0.14,density=1,lean=0.02" } else if name == "pine" { t = "mode=2,h=9,leaf=0.3,tiers=7,trunk=0.03,lr=0.14,lg=0.34,lb=0.20,br=0.36,bg=0.26,bb=0.17,cvar=0.15,density=1,lean=0.03" } else if name == "spruce" { t = "mode=2,h=11,leaf=0.22,tiers=9,trunk=0.025,lr=0.10,lg=0.30,lb=0.20,br=0.33,bg=0.24,bb=0.17,cvar=0.15,density=1,lean=0.02" } else if name == "dead" { t = "mode=3,tf=0.3,bl=0.22,h=6,leaf=0,kids=3,depth=4,spread=1.2,trunk=0.05,lr=0.3,lg=0.3,lb=0.2,br=0.34,bg=0.31,bb=0.28,cvar=0.1,density=0,lean=0.12" }
+        if name == "oak" { t = "mode=1,tf=0.26,bl=0.24,h=7,leaf=0.2,kids=3,depth=3,spread=1.0,trunk=0.045,lr=0.30,lg=0.48,lb=0.14,br=0.36,bg=0.27,bb=0.18,cvar=0.16,density=1,lean=0.05" } else if name == "birch" { t = "mode=1,tf=0.3,bl=0.2,h=8,leaf=0.13,kids=3,depth=3,spread=0.7,trunk=0.028,lr=0.40,lg=0.54,lb=0.18,br=0.74,bg=0.72,bb=0.66,cvar=0.18,density=1,lean=0.1" } else if name == "poplar" { t = "mode=1,col=1,tf=0.1,h=10,kids=2,depth=4,bl=0.3,spread=0.1,leaf=0.065,trunk=0.03,lr=0.30,lg=0.48,lb=0.15,br=0.40,bg=0.34,bb=0.28,cvar=0.14,density=1,lean=0.02" } else if name == "pine" { t = "mode=2,h=9,leaf=0.3,tiers=7,trunk=0.03,lr=0.14,lg=0.34,lb=0.20,br=0.36,bg=0.26,bb=0.17,cvar=0.15,density=1,lean=0.03" } else if name == "spruce" { t = "mode=2,h=11,leaf=0.22,tiers=9,trunk=0.025,lr=0.10,lg=0.30,lb=0.20,br=0.33,bg=0.24,bb=0.17,cvar=0.15,density=1,lean=0.02" } else if name == "dead" { t = "mode=3,tf=0.3,bl=0.22,h=6,leaf=0,kids=3,depth=4,spread=1.2,trunk=0.05,lr=0.3,lg=0.3,lb=0.2,br=0.34,bg=0.31,bb=0.28,cvar=0.1,density=0,lean=0.12" }
     } else if kind == "bush" {
         if name == "shrub" { t = "h=1.2,leaf=0.45,n=6,spread=0.55,lr=0.26,lg=0.42,lb=0.14,cvar=0.18,density=1" } else if name == "thorn" { t = "h=1.0,leaf=0.38,n=8,spread=0.8,lr=0.40,lg=0.46,lb=0.26,cvar=0.22,density=1" }
     }
@@ -181,6 +181,18 @@ func gen_tree(sp, mp, lod, seed) (m) {
     tl := h * pv(sp, mp["tf"], "tf")
     ux, uy, uz := nrmz(lx, 1.0, lz)
     grow(m, rs, t, 0.0, 0.0, 0.0, ux, uy, uz, tl, h * t.trunk, depth, mode, 1)
+    // columnar trees (poplar): clusters of leaves all the way up the stem, so the crown is a column and not a ball on a stick
+    if mode == 1 && pv(sp, mp["col"], "col") > 0.5 {
+        nb := int(7.0 * lod_scale(lod) + 0.5)
+        if nb < 1 { nb = 1 }
+        k := 0
+        for k < nb {
+            f := float(k) / float(nb)
+            y := h * (0.2 + 0.62 * f)
+            leaf_blob(m, rs, t, ux / uy * y + rrange(rs, 0.0 - 0.45, 0.45), y + rrange(rs, 0.0 - 0.25, 0.25), uz / uy * y + rrange(rs, 0.0 - 0.45, 0.45), (0.95 - 0.35 * f) * rrange(rs, 0.8, 1.15))
+            k = k + 1
+        }
+    }
 }
 
 // ---------- bushes ----------

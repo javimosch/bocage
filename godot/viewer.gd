@@ -1,5 +1,5 @@
 extends Node3D
-# usage: godot --path godot --write-movie OUT.png --fixed-fps 10 --quit-after 4 -- DIR [LODS] [WIND]
+# usage: godot --path godot --write-movie OUT.png --fixed-fps 10 --quit-after 4 -- DIR [LODS] [WIND] [square]
 # Loads every NAME.glb, NAME.lod1.glb and NAME.lod2.glb in DIR at run time. Models stand in a row; with LODS > 1 each model is followed by its coarser levels.
 # bocage.gdshader reads the vertex colours as albedo; WIND (the third argument, metres) sways each vertex by its TEXCOORD_0.x weight.
 
@@ -17,7 +17,7 @@ func _ready() -> void:
 	names.sort()
 	# one cell per model; its levels of detail stand next to each other
 	var x := 0.0
-	var maxh := 1.0
+	var maxh := 0.1
 	var cells: Array = []
 	for n in names:
 		var variants: Array = []
@@ -75,9 +75,14 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	var cx := total * 0.5
 	cam.fov = 20.0
-	cam.position = Vector3(cx, maxh * 0.85, total * 1.05 + 6.0)
+	# distance that fits both the width and the height (vertical fov 20 degrees); SQUARE frames for a square crop
+	var vp := get_viewport().get_visible_rect().size
+	var aspect: float = 1.0 if (args.size() > 3 and args[3] == "square") else vp.x / vp.y
+	var seen := 2.0 * tan(deg_to_rad(10.0))
+	var dist: float = max(total * 1.15 / aspect, maxh * 1.3) / seen + 0.4
+	cam.position = Vector3(cx, maxh * 0.5, dist)
 	add_child(cam)
-	cam.look_at(Vector3(cx, maxh * 0.4, 0.0))
+	cam.look_at(Vector3(cx, maxh * 0.46, 0.0))
 	cam.current = true
 
 func _aabb(n: Node) -> AABB:
