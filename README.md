@@ -65,4 +65,8 @@ tests/cli.sh          # 32 checks, including a glTF validator and telemetry
 ```
 
 Anonymous usage counts (version, OS, which verb ran) are sent unless you run `bocage telemetry --off` or set `BOCAGE_TELEMETRY=0`;
-`bocage telemetry` prints exactly what would be sent. Licence: not decided yet (see the owner).
+`bocage telemetry` prints exactly what would be sent.
+
+## Licence
+
+MIT, like [OpenGrass](https://github.com/javimosch/opengrass) (the grass that goes with it). See [LICENSE](LICENSE). The models you make are yours.

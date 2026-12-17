@@ -47,7 +47,7 @@ func guide_lines() (t) {
     t = append(t, "vertex data: COLOR_0 = albedo, TEXCOORD_0.x = wind sway weight 0 (root) to 1 (tips) for a vertex shader, TEXCOORD_0.y = random per shape")
     t = append(t, "the JSON gives size, triangles per level and suggested lod_distance_m; --variants N writes NAME_1..NAME_N with other seeds")
     t = append(t, "exit codes: 0 ok, 80 bad arguments, 85 bad value in the spec file, 91 cannot write, 92 file not found or nothing to make, 110 internal error")
-    t = append(t, "free for noncommercial use; commercial use needs a licence: javi@intrane.fr")
+    t = append(t, "MIT licence: free to use, change and sell what you make with it")
 }
 
 func jarr(items) (s) {
@@ -73,7 +73,7 @@ func guide(human) {
     g = g + "\"concepts\":{\"preset\":" + json("a built-in recipe: 5 rocks, 6 trees, 2 bushes. A block named like a preset is that preset; any other name needs `preset P`") + ",\"seed\":" + json("every model is a function of its seed; the name picks the default seed") + ",\"lod\":" + json("three meshes per model, roughly a quarter of the triangles each step") + ",\"wind weight\":" + json("how far a vertex sways, from the root to the tips; the game shader does the motion") + "},"
     g = g + "\"commands\":{\"make\":" + jarr([]string{"bocage make FILE [--out DIR] [--only NAME] [--variants N]"}) + ",\"inspect\":" + jarr([]string{"bocage presets", "bocage guide [--human]", "bocage help-json", "bocage version"}) + ",\"maintenance\":" + jarr([]string{"bocage telemetry [--off|--on]", "bocage update [--check]", "bocage install [--prefix DIR]", "bocage uninstall"}) + "},"
     g = g + "\"examples\":[{\"goal\":" + json("a grove for a map") + ",\"do\":" + jarr([]string{"printf 'tree oak\\ntree birch\\ntree pine\\nrock mossy\\nbush shrub\\n' > grove.bg", "bocage make grove.bg --out models --variants 4"}) + "},{\"goal\":" + json("a taller, redder oak of your own") + ",\"do\":" + jarr([]string{"printf 'tree autumn\\n  preset oak\\n  height 11\\n  color 0.7 0.3 0.1\\n' > a.bg", "bocage make a.bg --out models"}) + "}],"
-    g = g + "\"gotchas\":" + jarr([]string{"Godot does not use vertex colours as albedo by itself: give the material godot/bocage.gdshader or set Vertex Color > Use as Albedo", "models are low-poly and flat shaded on purpose; there are no textures", "exit 85 means a bad value in your file (the message names the line), 92 a missing file, 91 cannot write", "free for noncommercial use; commercial use needs a licence: javi@intrane.fr"}) + ","
+    g = g + "\"gotchas\":" + jarr([]string{"Godot does not use vertex colours as albedo by itself: give the material godot/bocage.gdshader or set Vertex Color > Use as Albedo", "models are low-poly and flat shaded on purpose; there are no textures", "exit 85 means a bad value in your file (the message names the line), 92 a missing file, 91 cannot write", "MIT licence: free to use, change and sell what you make with it"}) + ","
     g = g + "\"version\":" + json(version()) + ",\"see_also\":" + jarr([]string{"help-json", "version", "presets"}) + "}"
     println("{\"ok\":true,\"version\":" + json(version()) + ",\"guide\":" + g + "}")
 }

@@ -23,4 +23,4 @@ Always set `BOCAGE_TELEMETRY=0` when testing.
 - Authored colours are sRGB; `write_glb` converts them to linear in place. Do not convert twice.
 - Wind weight lives in `TEXCOORD_0.x`; do not move it to COLOR_0 alpha (Godot would make the model transparent).
 - Add a preset: a line in `preset_text` and `presets_of`, a row in `examples/all.bg`, and update the count in tests/cli.sh.
-- Release: not done. `release.sh` exists but the licence and the public repo are the owner's call.
+- Release: `NOTES="..." ./release.sh` (tests, static build, push, GitHub release with binary, sha256 and `bocage-extras.tar.gz`). MIT, single public repo `javimosch/bocage` (no private twin).
