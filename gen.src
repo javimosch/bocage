@@ -1,0 +1,219 @@
+// gen: the models. Rocks, trees (broadleaf, conifer, dead) and bushes, each at up to three levels of detail.
+
+type Spec struct {
+    kind string
+    name string
+    preset string
+    kv map[string]float
+}
+
+type Tp struct {
+    h float
+    leaf float
+    kids int
+    depth int
+    spread float
+    trunk float
+    sides int
+    blobl int
+    lr float
+    lg float
+    lb float
+    br float
+    bg float
+    bb float
+    cvar float
+    density float
+    lean float
+    bl float
+}
+
+// ---------- spec values: a key set in the spec wins over the preset ----------
+
+func spec_set(sp, key, v) {
+    sp.kv[key] = v
+    sp.kv["has_" + key] = 1.0
+}
+
+func pv(sp, def, key) (v) {
+    v = def
+    if sp.kv["has_" + key] == 1.0 { v = sp.kv[key] }
+}
+
+// "a=1,b=2" -> map
+func pmap(s) (mp) {
+    mp = make(map[string]float)
+    for _, kvs := range split(s, ",") {
+        p := split(trim(kvs), "=")
+        if len(p) == 2 { mp[p[0]] = parse_float(p[1]) }
+    }
+}
+
+func preset_text(kind, name) (t) {
+    t = ""
+    if kind == "rock" {
+        if name == "boulder" { t = "size=1.3,sx=1,sy=0.8,sz=0.9,flat=0.35,amp=0.28,freq=1.4,smooth=0,strata=0,moss=0,cr=0.42,cg=0.40,cb=0.37,lvl=2" } else if name == "slab" { t = "size=1.8,sx=1,sy=0.22,sz=0.8,flat=0.5,amp=0.1,freq=1.8,smooth=0,strata=0.7,moss=0,cr=0.52,cg=0.47,cb=0.40,lvl=2" } else if name == "pebble" { t = "size=0.25,sx=1,sy=0.7,sz=0.85,flat=0.3,amp=0.2,freq=1.6,smooth=0.7,strata=0,moss=0,cr=0.50,cg=0.48,cb=0.45,lvl=1" } else if name == "spire" { t = "size=2.2,sx=0.3,sy=1,sz=0.35,flat=0.2,amp=0.22,freq=1.8,smooth=0,strata=0.35,moss=0,cr=0.36,cg=0.35,cb=0.38,lvl=2" } else if name == "mossy" { t = "size=1.1,sx=1,sy=0.75,sz=0.9,flat=0.35,amp=0.3,freq=1.4,smooth=0.15,strata=0,moss=0.55,cr=0.40,cg=0.39,cb=0.36,lvl=2" }
+    } else if kind == "tree" {
+        if name == "oak" { t = "mode=1,tf=0.26,bl=0.24,h=7,leaf=0.2,kids=3,depth=3,spread=1.0,trunk=0.045,lr=0.30,lg=0.48,lb=0.14,br=0.36,bg=0.27,bb=0.18,cvar=0.16,density=1,lean=0.05" } else if name == "birch" { t = "mode=1,tf=0.3,bl=0.2,h=8,leaf=0.13,kids=3,depth=3,spread=0.7,trunk=0.028,lr=0.40,lg=0.54,lb=0.18,br=0.74,bg=0.72,bb=0.66,cvar=0.18,density=1,lean=0.1" } else if name == "poplar" { t = "mode=1,tf=0.1,bl=0.17,h=10,leaf=0.085,kids=3,depth=4,spread=0.3,trunk=0.03,lr=0.30,lg=0.48,lb=0.15,br=0.40,bg=0.34,bb=0.28,cvar=0.14,density=1,lean=0.02" } else if name == "pine" { t = "mode=2,h=9,leaf=0.3,tiers=7,trunk=0.03,lr=0.14,lg=0.34,lb=0.20,br=0.36,bg=0.26,bb=0.17,cvar=0.15,density=1,lean=0.03" } else if name == "spruce" { t = "mode=2,h=11,leaf=0.22,tiers=9,trunk=0.025,lr=0.10,lg=0.30,lb=0.20,br=0.33,bg=0.24,bb=0.17,cvar=0.15,density=1,lean=0.02" } else if name == "dead" { t = "mode=3,tf=0.3,bl=0.22,h=6,leaf=0,kids=3,depth=4,spread=1.2,trunk=0.05,lr=0.3,lg=0.3,lb=0.2,br=0.34,bg=0.31,bb=0.28,cvar=0.1,density=0,lean=0.12" }
+    } else if kind == "bush" {
+        if name == "shrub" { t = "h=1.2,leaf=0.45,n=6,spread=0.55,lr=0.26,lg=0.42,lb=0.14,cvar=0.18,density=1" } else if name == "thorn" { t = "h=1.0,leaf=0.38,n=8,spread=0.8,lr=0.40,lg=0.46,lb=0.26,cvar=0.22,density=1" }
+    }
+}
+
+func known(kind, name) (ok) { ok = len(preset_text(kind, name)) > 0 }
+
+func presets_of(kind) (names) {
+    names = []string{}
+    if kind == "rock" { names = []string{"boulder", "slab", "pebble", "spire", "mossy"} }
+    if kind == "tree" { names = []string{"oak", "birch", "poplar", "pine", "spruce", "dead"} }
+    if kind == "bush" { names = []string{"shrub", "thorn"} }
+}
+
+// ---------- level of detail ----------
+
+func lod_scale(lod) (s) {
+    s = 1.0
+    if lod == 1 { s = 0.5 }
+    if lod == 2 { s = 0.25 }
+}
+
+// ---------- rocks ----------
+
+func gen_rock(sp, mp, lod, seed) (m) {
+    m = mesh_new(40000)
+    size := pv(sp, mp["size"], "size")
+    lvl := int(pv(sp, mp["lvl"], "lvl")) - lod
+    if lvl < 0 { lvl = 0 }
+    sx := pv(sp, mp["sx"], "sx")
+    sy := pv(sp, mp["sy"], "sy")
+    sz := pv(sp, mp["sz"], "sz")
+    r := size * 0.5
+    bl := Blob{cx: 0.0, cy: r * sy * (1.0 - pv(sp, mp["flat"], "flat")) , cz: 0.0, rx: r * sx, ry: r * sy, rz: r * sz, lvl: lvl, seed: seed,
+        amp: pv(sp, mp["amp"], "amp"), freq: pv(sp, mp["freq"], "freq"),
+        r: pv(sp, mp["cr"], "cr"), g: pv(sp, mp["cg"], "cg"), b: pv(sp, mp["cb"], "cb"), cvar: 0.10, topl: 0.22,
+        w0: 0.0, w1: 0.0, k: hash3(seed, 1, 2, 3), flat: pv(sp, mp["flat"], "flat"), strata: pv(sp, mp["strata"], "strata"),
+        smooth: pv(sp, mp["smooth"], "smooth"), moss: pv(sp, mp["moss"], "moss"), mr: 0.20, mg: 0.34, mb: 0.12}
+    blob(m, bl)
+}
+
+// ---------- trees ----------
+
+func wind_at(y, h) (w) { w = pow(clampf(y / h, 0.0, 1.0), 1.5) }
+
+func leaf_blob(m, rs, t, x, y, z, scale) {
+    r := t.h * t.leaf * rrange(rs, 0.85, 1.25) * scale
+    f := 1.0 + 0.25 * (rnd(rs) - 0.5)
+    bl := Blob{cx: x, cy: y, cz: z, rx: r, ry: r * 0.8, rz: r, lvl: t.blobl, seed: int(rnd(rs) * 1000.0), amp: 0.32, freq: 1.3,
+        r: t.lr * f, g: t.lg * f, b: t.lb * f, cvar: t.cvar, topl: 0.16,
+        w0: wind_at(y - r * 0.8, t.h), w1: wind_at(y + r * 0.8, t.h), k: rnd(rs), flat: 0.0, strata: 0.0, smooth: 0.0, moss: 0.0, mr: 0.0, mg: 0.0, mb: 0.0}
+    blob(m, bl)
+}
+
+func grow(m, rs, t, x, y, z, dx, dy, dz, ln, rad, depth, mode, trunk) {
+    ex := x + dx * ln
+    ey := y + dy * ln
+    ez := z + dz * ln
+    limb(m, x, y, z, ex, ey, ez, rad, rad * 0.7, t.sides, t.br * (0.9 + 0.2 * rnd(rs)), t.bg * (0.9 + 0.2 * rnd(rs)), t.bb * (0.9 + 0.2 * rnd(rs)), wind_at(y, t.h), wind_at(ey, t.h), rnd(rs))
+    if depth == 0 {
+        if mode != 3 { leaf_blob(m, rs, t, ex, ey, ez, 1.0 * t.density) }
+        return
+    }
+    // fuller crowns: a smaller blob where a branch forks, not only at the tips
+    if depth == 1 && mode != 3 { leaf_blob(m, rs, t, ex, ey, ez, 0.75 * t.density) }
+    nl := ln * 0.78
+    if trunk == 1 { nl = t.h * t.bl }
+    n := t.kids
+    i := 0
+    for i < n {
+        rx := rrange(rs, 0.0 - 1.0, 1.0)
+        ry := rrange(rs, 0.0 - 1.0, 1.0)
+        rz := rrange(rs, 0.0 - 1.0, 1.0)
+        nx, ny, nz := nrmz(dx * 0.55 + rx * t.spread * 0.9, dy * 0.55 + 0.3 + ry * t.spread * 0.35, dz * 0.55 + rz * t.spread * 0.9)
+        grow(m, rs, t, ex, ey, ez, nx, ny, nz, nl, rad * 0.68, depth - 1, mode, 0)
+        i = i + 1
+    }
+    // the leader keeps going straight up so the crown has a middle
+    if depth >= 1 && mode != 3 { grow(m, rs, t, ex, ey, ez, dx * 0.3, 1.0, dz * 0.3, nl * 0.8, rad * 0.6, depth - 1, mode, 0) }
+}
+
+func gen_tree(sp, mp, lod, seed) (m) {
+    m = mesh_new(120000)
+    rs := rng_new(seed)
+    mode := int(pv(sp, mp["mode"], "mode"))
+    h := pv(sp, mp["h"], "height")
+    sides := 6
+    if lod == 1 { sides = 4 }
+    if lod == 2 { sides = 3 }
+    lean := pv(sp, mp["lean"], "lean")
+    t := Tp{h: h, leaf: pv(sp, mp["leaf"], "leaf"), kids: int(pv(sp, mp["kids"], "kids")), depth: int(pv(sp, mp["depth"], "depth")), spread: pv(sp, mp["spread"], "spread"),
+        trunk: pv(sp, mp["trunk"], "trunk"), sides: sides, blobl: 1,
+        lr: pv(sp, mp["lr"], "lr"), lg: pv(sp, mp["lg"], "lg"), lb: pv(sp, mp["lb"], "lb"),
+        br: pv(sp, mp["br"], "br"), bg: pv(sp, mp["bg"], "bg"), bb: pv(sp, mp["bb"], "bb"),
+        cvar: pv(sp, mp["cvar"], "cvar"), density: pv(sp, mp["density"], "density"), lean: lean, bl: pv(sp, mp["bl"], "bl")}
+    if lod == 2 { t.blobl = 0 }
+    lx := rrange(rs, 0.0 - lean, lean)
+    lz := rrange(rs, 0.0 - lean, lean)
+    if mode == 2 {
+        // conifer: trunk and tiers of drooping cones
+        tiers := int(float(int(pv(sp, mp["tiers"], "tiers"))) * lod_scale(lod) + 0.5)
+        if tiers < 3 { tiers = 3 }
+        tx, ty, tz := nrmz(lx, 1.0, lz)
+        limb(m, 0.0, 0.0, 0.0, tx * h * 0.97, ty * h * 0.97, tz * h * 0.97, h * t.trunk, h * t.trunk * 0.25, sides, t.br, t.bg, t.bb, 0.0, wind_at(h, h), 0.5)
+        sd := 7
+        if lod == 1 { sd = 6 }
+        if lod == 2 { sd = 5 }
+        i := 0
+        for i < tiers {
+            f := float(i) / float(tiers)
+            y := h * (0.16 + 0.78 * f)
+            rad := h * t.leaf * (1.0 - f * 0.85) * t.density
+            ch := h * (0.95 / float(tiers) + 0.07)
+            cone(m, tx * y, y, tz * y, rad, ch, sd, h * 0.035, i * 13 + seed, t.lr * (0.85 + 0.3 * f), t.lg * (0.85 + 0.3 * f), t.lb * (0.85 + 0.3 * f), t.cvar, wind_at(y - h * 0.04, h), wind_at(y + ch, h), rnd(rs))
+            i = i + 1
+        }
+        return
+    }
+    depth := t.depth
+    if lod == 1 { depth = depth - 1 }
+    if lod == 2 { depth = 1 }
+    if depth < 1 { depth = 1 }
+    t.depth = depth
+    tl := h * pv(sp, mp["tf"], "tf")
+    ux, uy, uz := nrmz(lx, 1.0, lz)
+    grow(m, rs, t, 0.0, 0.0, 0.0, ux, uy, uz, tl, h * t.trunk, depth, mode, 1)
+}
+
+// ---------- bushes ----------
+
+func gen_bush(sp, mp, lod, seed) (m) {
+    m = mesh_new(40000)
+    rs := rng_new(seed)
+    h := pv(sp, mp["h"], "height")
+    n := int(float(int(pv(sp, mp["n"], "n"))) * lod_scale(lod) + 0.5)
+    if n < 2 { n = 2 }
+    spread := pv(sp, mp["spread"], "spread")
+    leaf := pv(sp, mp["leaf"], "leaf")
+    lr := pv(sp, mp["lr"], "lr")
+    lg := pv(sp, mp["lg"], "lg")
+    lb := pv(sp, mp["lb"], "lb")
+    lvl := 1
+    if lod == 2 { lvl = 0 }
+    i := 0
+    for i < n {
+        a := rrange(rs, 0.0, 6.283185307179586)
+        d := rrange(rs, 0.0, spread) * h * 0.6
+        r := h * leaf * rrange(rs, 0.7, 1.2)
+        f := 1.0 + 0.25 * (rnd(rs) - 0.5)
+        y := r * 0.85 * (1.0 - 0.2)   // the flat cut of the blob lies exactly on the ground
+        bl := Blob{cx: cos(a) * d, cy: y, cz: sin(a) * d, rx: r, ry: r * 0.85, rz: r, lvl: lvl, seed: int(rnd(rs) * 1000.0), amp: 0.3, freq: 1.4,
+            r: lr * f, g: lg * f, b: lb * f, cvar: pv(sp, mp["cvar"], "cvar"), topl: 0.14,
+            w0: wind_at(y - r, h), w1: wind_at(y + r, h), k: rnd(rs), flat: 0.2, strata: 0.0, smooth: 0.0, moss: 0.0, mr: 0.0, mg: 0.0, mb: 0.0}
+        blob(m, bl)
+        i = i + 1
+    }
+}
+
+func gen_model(sp, lod, seed) (m) {
+    mp := pmap(preset_text(sp.kind, sp.preset))
+    if sp.kind == "rock" { m = gen_rock(sp, mp, lod, seed) } else if sp.kind == "tree" { m = gen_tree(sp, mp, lod, seed) } else { m = gen_bush(sp, mp, lod, seed) }
+}

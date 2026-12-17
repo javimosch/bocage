@@ -1,0 +1,371 @@
+// geom: vectors, noise, a raw-memory mesh buffer and the shapes (blob, limb, cone) every model is made of.
+// A mesh is a pointer from alloc(): header 16 bytes (count, capacity, overflow flag), then 44-byte vertices:
+// position 3f, normal 3f, colour 3f, uv 2f (u = wind weight 0..1, v = random per shape). Triangles are not indexed.
+
+type V struct {
+    x float
+    y float
+    z float
+    nx float
+    ny float
+    nz float
+    w float
+}
+
+// a blob: an ellipsoid of triangles, displaced by noise. Canopies, bushes and rocks are all blobs.
+type Blob struct {
+    cx float
+    cy float
+    cz float
+    rx float
+    ry float
+    rz float
+    lvl int
+    seed int
+    amp float
+    freq float
+    r float
+    g float
+    b float
+    cvar float
+    topl float
+    w0 float
+    w1 float
+    k float
+    flat float
+    strata float
+    smooth float
+    moss float
+    mr float
+    mg float
+    mb float
+}
+
+func clampf(v, lo, hi) (r) {
+    r = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+}
+
+func lerp(a, b, t) (r) { r = a + (b - a) * t }
+
+func vlen(x, y, z) (l) { l = sqrt(x * x + y * y + z * z) }
+
+func cross(ax, ay, az, bx, by, bz) (x, y, z) {
+    x = ay * bz - az * by
+    y = az * bx - ax * bz
+    z = ax * by - ay * bx
+}
+
+// ---------- random numbers: the state lives in an alloc'd cell so every function can advance it ----------
+
+func rng_new(seed) (rs) {
+    rs = alloc(8)
+    poke_i64(rs, 0, (seed * 2654435 + 977) % 2147483648)
+}
+
+func rnd(rs) (u) {
+    st := peek_i64(rs, 0)
+    st = (st * 1103515245 + 12345) % 2147483648
+    st = (st * 22695477 + 1) % 2147483648
+    poke_i64(rs, 0, st)
+    u = (float(st) + 0.5) / 2147483649.0
+}
+
+func rrange(rs, lo, hi) (v) { v = lo + (hi - lo) * rnd(rs) }
+
+// ---------- value noise ----------
+
+func hash3(ix, iy, iz, s) (u) {
+    h := (ix * 73856093 + iy * 19349663 + iz * 83492791 + s * 2654435) % 2147483629
+    if h < 0 { h = h + 2147483629 }
+    h = (h * 48271 + 12345) % 2147483647
+    h = (h * 16807) % 2147483647
+    u = float(h) / 2147483647.0
+}
+
+func vnoise(x, y, z, s) (v) {
+    fx := floor(x)
+    fy := floor(y)
+    fz := floor(z)
+    ix := int(fx) + 4000
+    iy := int(fy) + 4000
+    iz := int(fz) + 4000
+    tx := x - fx
+    ty := y - fy
+    tz := z - fz
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    ty = ty * ty * (3.0 - 2.0 * ty)
+    tz = tz * tz * (3.0 - 2.0 * tz)
+    a := lerp(lerp(hash3(ix, iy, iz, s), hash3(ix + 1, iy, iz, s), tx), lerp(hash3(ix, iy + 1, iz, s), hash3(ix + 1, iy + 1, iz, s), tx), ty)
+    b := lerp(lerp(hash3(ix, iy, iz + 1, s), hash3(ix + 1, iy, iz + 1, s), tx), lerp(hash3(ix, iy + 1, iz + 1, s), hash3(ix + 1, iy + 1, iz + 1, s), tx), ty)
+    v = lerp(a, b, tz)
+}
+
+func fbm(x, y, z, s) (v) {
+    v = vnoise(x, y, z, s) * 0.58 + vnoise(x * 2.1, y * 2.1, z * 2.1, s + 17) * 0.27 + vnoise(x * 4.3, y * 4.3, z * 4.3, s + 31) * 0.15
+}
+
+// ---------- the mesh buffer ----------
+
+func mesh_new(cap) (m) {
+    m = alloc(16 + cap * 44)
+    poke_i32(m, 0, 0)
+    poke_i32(m, 4, cap)
+    poke_i32(m, 8, 0)
+}
+
+func mesh_count(m) (n) { n = peek_i32(m, 0) }
+
+func mesh_full(m) (f) { f = peek_i32(m, 8) }
+
+func vtx(m, x, y, z, nx, ny, nz, r, g, b, w, k) {
+    n := peek_i32(m, 0)
+    if n >= peek_i32(m, 4) {
+        poke_i32(m, 8, 1)
+        return
+    }
+    o := 16 + n * 44
+    poke_f32(m, o, x)
+    poke_f32(m, o + 4, y)
+    poke_f32(m, o + 8, z)
+    poke_f32(m, o + 12, nx)
+    poke_f32(m, o + 16, ny)
+    poke_f32(m, o + 20, nz)
+    poke_f32(m, o + 24, r)
+    poke_f32(m, o + 28, g)
+    poke_f32(m, o + 32, b)
+    poke_f32(m, o + 36, clampf(w, 0.0, 1.0))
+    poke_f32(m, o + 40, k)
+    poke_i32(m, 0, n + 1)
+}
+
+func nrmz(x, y, z) (ox, oy, oz) {
+    l := vlen(x, y, z)
+    if l < 0.0000001 {
+        ox = 0.0
+        oy = 1.0
+        oz = 0.0
+        return
+    }
+    ox = x / l
+    oy = y / l
+    oz = z / l
+}
+
+// one triangle. Winding is fixed so the face looks along (hx,hy,hz) (an outward hint). A vertex with a zero normal gets the face normal.
+func emit(m, a, b, c, hx, hy, hz, r, g, bl, k) {
+    ux := b.x - a.x
+    uy := b.y - a.y
+    uz := b.z - a.z
+    vx := c.x - a.x
+    vy := c.y - a.y
+    vz := c.z - a.z
+    fx, fy, fz := cross(ux, uy, uz, vx, vy, vz)
+    if vlen(fx, fy, fz) < 0.0000001 { return }
+    p := b
+    q := c
+    if fx * hx + fy * hy + fz * hz < 0.0 {
+        p = c
+        q = b
+        fx = 0.0 - fx
+        fy = 0.0 - fy
+        fz = 0.0 - fz
+    }
+    fx, fy, fz = nrmz(fx, fy, fz)
+    vemit(m, a, fx, fy, fz, r, g, bl, k)
+    vemit(m, p, fx, fy, fz, r, g, bl, k)
+    vemit(m, q, fx, fy, fz, r, g, bl, k)
+}
+
+func vemit(m, v, fx, fy, fz, r, g, b, k) {
+    nx := v.nx
+    ny := v.ny
+    nz := v.nz
+    if nx == 0.0 && ny == 0.0 && nz == 0.0 {
+        nx = fx
+        ny = fy
+        nz = fz
+    }
+    vtx(m, v.x, v.y, v.z, nx, ny, nz, r, g, b, v.w, k)
+}
+
+// ---------- blob ----------
+
+func blob_point(bl, dx, dy, dz) (x, y, z, nx, ny, nz) {
+    f := 1.0 + bl.amp * (fbm(dx * bl.freq + 7.3, dy * bl.freq + 1.9, dz * bl.freq + 4.1, bl.seed) - 0.5) * 2.0
+    x = bl.cx + dx * bl.rx * f
+    y = bl.cy + dy * bl.ry * f
+    z = bl.cz + dz * bl.rz * f
+    if bl.strata > 0.0 {
+        step := bl.ry * 0.3
+        sy := (y - bl.cy) / step
+        fl := floor(sy)
+        fr := sy - fl
+        sm := fr * fr * (3.0 - 2.0 * fr)
+        yq := bl.cy + step * (fl + sm)
+        y = y * (1.0 - bl.strata) + yq * bl.strata
+    }
+    if bl.flat > 0.0 {
+        cut := bl.cy - bl.ry * (1.0 - bl.flat)
+        if y < cut { y = cut }
+    }
+    nx, ny, nz = nrmz((x - bl.cx) / (bl.rx * bl.rx), (y - bl.cy) / (bl.ry * bl.ry), (z - bl.cz) / (bl.rz * bl.rz))
+}
+
+func blob_v(bl, dx, dy, dz) (v) {
+    x, y, z, nx, ny, nz := blob_point(bl, dx, dy, dz)
+    w := bl.w0 + (bl.w1 - bl.w0) * clampf((y - (bl.cy - bl.ry)) / (2.0 * bl.ry), 0.0, 1.0)
+    v = V{x: x, y: y, z: z, nx: nx, ny: ny, nz: nz, w: w}
+}
+
+func blob_tri(m, bl, ax, ay, az, bx, by, bz, cx, cy, cz, depth) {
+    if depth > 0 {
+        abx, aby, abz := nrmz(ax + bx, ay + by, az + bz)
+        bcx, bcy, bcz := nrmz(bx + cx, by + cy, bz + cz)
+        cax, cay, caz := nrmz(cx + ax, cy + ay, cz + az)
+        blob_tri(m, bl, ax, ay, az, abx, aby, abz, cax, cay, caz, depth - 1)
+        blob_tri(m, bl, abx, aby, abz, bx, by, bz, bcx, bcy, bcz, depth - 1)
+        blob_tri(m, bl, cax, cay, caz, bcx, bcy, bcz, cx, cy, cz, depth - 1)
+        blob_tri(m, bl, abx, aby, abz, bcx, bcy, bcz, cax, cay, caz, depth - 1)
+        return
+    }
+    va := blob_v(bl, ax, ay, az)
+    vb := blob_v(bl, bx, by, bz)
+    vc := blob_v(bl, cx, cy, cz)
+    // a flat-cut base lies on one plane: it is never seen, skip it
+    if bl.flat > 0.0 {
+        cut := bl.cy - bl.ry * (1.0 - bl.flat)
+        if va.y <= cut + 0.00001 && vb.y <= cut + 0.00001 && vc.y <= cut + 0.00001 { return }
+    }
+    mx := (va.x + vb.x + vc.x) / 3.0 - bl.cx
+    my := (va.y + vb.y + vc.y) / 3.0 - bl.cy
+    mz := (va.z + vb.z + vc.z) / 3.0 - bl.cz
+    // smoothing: mix the face normal into the ellipsoid normals; 0 keeps every face flat
+    if bl.smooth > 0.0 {
+        ux := vb.x - va.x
+        uy := vb.y - va.y
+        uz := vb.z - va.z
+        wx := vc.x - va.x
+        wy := vc.y - va.y
+        wz := vc.z - va.z
+        fx, fy, fz := cross(ux, uy, uz, wx, wy, wz)
+        fx, fy, fz = nrmz(fx, fy, fz)
+        if fx * mx + fy * my + fz * mz < 0.0 {
+            fx = 0.0 - fx
+            fy = 0.0 - fy
+            fz = 0.0 - fz
+        }
+        va = mixn(va, fx, fy, fz, bl.smooth)
+        vb = mixn(vb, fx, fy, fz, bl.smooth)
+        vc = mixn(vc, fx, fy, fz, bl.smooth)
+    } else {
+        va = V{x: va.x, y: va.y, z: va.z, nx: 0.0, ny: 0.0, nz: 0.0, w: va.w}
+        vb = V{x: vb.x, y: vb.y, z: vb.z, nx: 0.0, ny: 0.0, nz: 0.0, w: vb.w}
+        vc = V{x: vc.x, y: vc.y, z: vc.z, nx: 0.0, ny: 0.0, nz: 0.0, w: vc.w}
+    }
+    // face colour: base, random variation per face, lighter toward the top, moss on upward faces
+    hf := hash3(int(mx * 977.0) + 5000, int(my * 977.0) + 5000, int(mz * 977.0) + 5000, bl.seed)
+    up := clampf(my / (bl.ry + 0.0001), 0.0 - 1.0, 1.0)
+    f := (1.0 + bl.cvar * (hf - 0.5) * 2.0) * (1.0 + bl.topl * up)
+    r := bl.r * f
+    g := bl.g * f
+    b := bl.b * f
+    if bl.moss > 0.0 {
+        t := clampf((up - (1.0 - bl.moss)) / 0.25, 0.0, 1.0)
+        r = lerp(r, bl.mr * f, t)
+        g = lerp(g, bl.mg * f, t)
+        b = lerp(b, bl.mb * f, t)
+    }
+    emit(m, va, vb, vc, mx, my, mz, r, g, b, bl.k)
+}
+
+func mixn(v, fx, fy, fz, s) (o) {
+    nx, ny, nz := nrmz(lerp(fx, v.nx, s), lerp(fy, v.ny, s), lerp(fz, v.nz, s))
+    o = V{x: v.x, y: v.y, z: v.z, nx: nx, ny: ny, nz: nz, w: v.w}
+}
+
+// an ellipsoid from an octahedron, each face split lvl times (8, 32, 128, 512 triangles)
+func blob(m, bl) {
+    sx := []float{1.0, 0.0 - 1.0}
+    sy := []float{1.0, 0.0 - 1.0}
+    sz := []float{1.0, 0.0 - 1.0}
+    i := 0
+    for i < 2 {
+        j := 0
+        for j < 2 {
+            k := 0
+            for k < 2 {
+                blob_tri(m, bl, sx[i], 0.0, 0.0, 0.0, sy[j], 0.0, 0.0, 0.0, sz[k], bl.lvl)
+                k = k + 1
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+// ---------- limb: a tapered prism with smooth normals ----------
+
+func limb(m, x0, y0, z0, x1, y1, z1, r0, r1, sides, cr, cg, cb, w0, w1, k) {
+    ax, ay, az := nrmz(x1 - x0, y1 - y0, z1 - z0)
+    rx := 0.0
+    ry := 1.0
+    rz := 0.0
+    if abs(ay) > 0.9 {
+        rx = 1.0
+        ry = 0.0
+    }
+    ux, uy, uz := cross(ax, ay, az, rx, ry, rz)
+    ux, uy, uz = nrmz(ux, uy, uz)
+    vx, vy, vz := cross(ax, ay, az, ux, uy, uz)
+    s := 0
+    for s < sides {
+        t0 := 6.283185307179586 * float(s) / float(sides)
+        t1 := 6.283185307179586 * float(s + 1) / float(sides)
+        c0 := cos(t0)
+        s0 := sin(t0)
+        c1 := cos(t1)
+        s1 := sin(t1)
+        n0x := ux * c0 + vx * s0
+        n0y := uy * c0 + vy * s0
+        n0z := uz * c0 + vz * s0
+        n1x := ux * c1 + vx * s1
+        n1y := uy * c1 + vy * s1
+        n1z := uz * c1 + vz * s1
+        a0 := V{x: x0 + n0x * r0, y: y0 + n0y * r0, z: z0 + n0z * r0, nx: n0x, ny: n0y, nz: n0z, w: w0}
+        a1 := V{x: x0 + n1x * r0, y: y0 + n1y * r0, z: z0 + n1z * r0, nx: n1x, ny: n1y, nz: n1z, w: w0}
+        b0 := V{x: x1 + n0x * r1, y: y1 + n0y * r1, z: z1 + n0z * r1, nx: n0x, ny: n0y, nz: n0z, w: w1}
+        b1 := V{x: x1 + n1x * r1, y: y1 + n1y * r1, z: z1 + n1z * r1, nx: n1x, ny: n1y, nz: n1z, w: w1}
+        hx := n0x + n1x
+        hy := n0y + n1y
+        hz := n0z + n1z
+        emit(m, a0, a1, b1, hx, hy, hz, cr, cg, cb, k)
+        emit(m, a0, b1, b0, hx, hy, hz, cr, cg, cb, k)
+        s = s + 1
+    }
+}
+
+// ---------- cone tier: a drooping skirt of triangles round an apex, for conifers ----------
+
+func cone(m, cx, cy, cz, rad, h, sides, droop, seed, cr, cg, cb, cvar, w0, w1, k) {
+    s := 0
+    for s < sides {
+        t0 := 6.283185307179586 * float(s) / float(sides)
+        t1 := 6.283185307179586 * float(s + 1) / float(sides)
+        j0 := 1.0 + 0.28 * (hash3(s, 11, 3, seed) - 0.5)
+        j1 := 1.0 + 0.28 * (hash3(s + 1, 11, 3, seed) - 0.5)
+        if s + 1 == sides { j1 = 1.0 + 0.28 * (hash3(0, 11, 3, seed) - 0.5) }
+        apex := V{x: cx, y: cy + h, z: cz, nx: 0.0, ny: 0.0, nz: 0.0, w: w1}
+        p0 := V{x: cx + cos(t0) * rad * j0, y: cy - droop, z: cz + sin(t0) * rad * j0, nx: 0.0, ny: 0.0, nz: 0.0, w: w0}
+        p1 := V{x: cx + cos(t1) * rad * j1, y: cy - droop, z: cz + sin(t1) * rad * j1, nx: 0.0, ny: 0.0, nz: 0.0, w: w0}
+        hf := hash3(s, 5, 9, seed)
+        f := 1.0 + cvar * (hf - 0.5) * 2.0
+        mx := (p0.x + p1.x) * 0.5 - cx
+        mz := (p0.z + p1.z) * 0.5 - cz
+        emit(m, apex, p0, p1, mx, 0.4, mz, cr * f, cg * f, cb * f, k)
+        ctr := V{x: cx, y: cy - droop * 0.5, z: cz, nx: 0.0, ny: 0.0, nz: 0.0, w: w0}
+        emit(m, ctr, p0, p1, 0.0, 0.0 - 1.0, 0.0, cr * f * 0.6, cg * f * 0.6, cb * f * 0.6, k)
+        s = s + 1
+    }
+}

@@ -1,0 +1,304 @@
+// bocage: trees, bushes and rocks for your game, from a few lines of text. Writes .glb models with levels of detail.
+// Agent-first: JSON on stdout, semantic exit codes, `bocage guide` explains everything.
+
+func err_type(code) (t) {
+    t = "internal_error"
+    if code == 80 { t = "invalid_arguments" }
+    if code == 82 { t = "validation_error" }
+    if code == 85 { t = "invalid_value" }
+    if code == 90 { t = "resource_unavailable" }
+    if code == 91 { t = "cannot_write" }
+    if code == 92 { t = "not_found" }
+    if code >= 100 && code < 110 { t = "external_error" }
+}
+
+func err_hint(code) (h) {
+    h = "[]"
+    if code == 80 { h = "[\"bocage help-json\"]" }
+    if code == 85 || code == 92 { h = "[\"bocage guide\",\"bocage presets\"]" }
+}
+
+// every failure is a typed error (cli-output-spec §3); the exit code is the error code
+func die(code, msg) {
+    rec := "false"
+    if code >= 100 && code < 110 { rec = "true" }
+    println("{\"ok\":false,\"error\":{\"code\":" + str(code) + ",\"type\":" + json(err_type(code)) + ",\"message\":" + json(msg) + ",\"recoverable\":" + rec + ",\"suggestions\":" + err_hint(code) + "}}")
+    tel_report(code)
+    exit(code)
+}
+
+func version() (s) { s = "0.1.0" }
+
+func guide_lines() (t) {
+    t = []string{}
+    t = append(t, "bocage make FILE [--out DIR] [--only NAME] [--variants N]   write each model as .glb (3 levels of detail), print JSON")
+    t = append(t, "bocage presets   list the built-in rocks, trees and bushes")
+    t = append(t, "bocage guide | help-json | version")
+    t = append(t, "bocage telemetry [--off|--on] | update [--check] | install [--prefix DIR] | uninstall")
+    t = append(t, "")
+    t = append(t, "FILE is text: `rock|tree|bush NAME` then indented `key value` lines. NAME is a preset (oak, boulder, shrub ...) or any name with `preset P`.")
+    t = append(t, "  tree oak                      # a preset with no changes")
+    t = append(t, "  tree old_oak                  # your own name: start from a preset, change what you like")
+    t = append(t, "    preset oak | seed 7 | height 9 | spread 1.2 | density 1.3 | lean 0.1 | lods 3")
+    t = append(t, "    color R G B (foliage or stone, 0..1) | bark R G B | leaf SIZE | kids N | depth N | trunk R | tiers N (conifers)")
+    t = append(t, "  rock mossy: size M | sx sy sz (shape) | amp (roughness) | flat 0..1 | strata 0..1 | smooth 0..1 | moss 0..1 | lvl 0..3")
+    t = append(t, "presets: rock boulder slab pebble spire mossy | tree oak birch poplar pine spruce dead | bush shrub thorn")
+    t = append(t, "output: NAME.glb (full detail), NAME.lod1.glb, NAME.lod2.glb. Metres, Y up, base at y=0, one mesh and one material per file, no textures.")
+    t = append(t, "vertex data: COLOR_0 = albedo, TEXCOORD_0.x = wind sway weight 0 (root) to 1 (tips) for a vertex shader, TEXCOORD_0.y = random per shape")
+    t = append(t, "the JSON gives size, triangles per level and suggested lod_distance_m; --variants N writes NAME_1..NAME_N with other seeds")
+    t = append(t, "exit codes: 0 ok, 80 bad arguments, 85 bad value in the spec file, 91 cannot write, 92 file not found or nothing to make, 110 internal error")
+    t = append(t, "free for noncommercial use; commercial use needs a licence: javi@intrane.fr")
+}
+
+func jarr(items) (s) {
+    s = "["
+    first := true
+    for _, it := range items {
+        if !first { s = s + "," }
+        s = s + json(it)
+        first = false
+    }
+    s = s + "]"
+}
+
+func guide(human) {
+    if human {
+        for _, l := range guide_lines() { println(l) }
+        return
+    }
+    g := "{\"bocage\":" + json("trees, bushes and rocks for games, as .glb files, from a few lines of text") + ","
+    g = g + "\"one_liner\":" + json("Write a few lines naming what you want (tree oak, rock mossy, bush shrub) and bocage writes game-ready low-poly .glb models: three levels of detail, vertex colours, a wind weight per vertex, no textures. Deterministic: the same text always gives the same bytes.") + ","
+    g = g + "\"model\":{\"input\":" + json("a text file of blocks: `rock|tree|bush NAME` then indented `key value` lines") + ",\"output\":" + json("NAME.glb (full detail), NAME.lod1.glb, NAME.lod2.glb; metres, Y up, base on y=0") + ",\"vertex_data\":" + json("COLOR_0 = albedo (linear), TEXCOORD_0.x = wind sway weight 0 at the root to 1 at the tips, TEXCOORD_0.y = a random number per shape") + ",\"engine\":" + json("godot/bocage.gdshader reads both; any engine can use the glTF as is") + "},"
+    g = g + "\"loop\":" + jarr([]string{"bocage presets  (what is built in)", "write a .bg file: one block per model, change what you like", "bocage make FILE --out DIR  (JSON lists the files, size, triangles per level, lod_distance_m)", "import DIR/*.glb in your engine, give the material godot/bocage.gdshader (vertex colour as albedo, wind from the weight)", "place variants (--variants N) and switch levels at lod_distance_m"}) + ","
+    g = g + "\"concepts\":{\"preset\":" + json("a built-in recipe: 5 rocks, 6 trees, 2 bushes. A block named like a preset is that preset; any other name needs `preset P`") + ",\"seed\":" + json("every model is a function of its seed; the name picks the default seed") + ",\"lod\":" + json("three meshes per model, roughly a quarter of the triangles each step") + ",\"wind weight\":" + json("how far a vertex sways, from the root to the tips; the game shader does the motion") + "},"
+    g = g + "\"commands\":{\"make\":" + jarr([]string{"bocage make FILE [--out DIR] [--only NAME] [--variants N]"}) + ",\"inspect\":" + jarr([]string{"bocage presets", "bocage guide [--human]", "bocage help-json", "bocage version"}) + ",\"maintenance\":" + jarr([]string{"bocage telemetry [--off|--on]", "bocage update [--check]", "bocage install [--prefix DIR]", "bocage uninstall"}) + "},"
+    g = g + "\"examples\":[{\"goal\":" + json("a grove for a map") + ",\"do\":" + jarr([]string{"printf 'tree oak\\ntree birch\\ntree pine\\nrock mossy\\nbush shrub\\n' > grove.bg", "bocage make grove.bg --out models --variants 4"}) + "},{\"goal\":" + json("a taller, redder oak of your own") + ",\"do\":" + jarr([]string{"printf 'tree autumn\\n  preset oak\\n  height 11\\n  color 0.7 0.3 0.1\\n' > a.bg", "bocage make a.bg --out models"}) + "}],"
+    g = g + "\"gotchas\":" + jarr([]string{"Godot does not use vertex colours as albedo by itself: give the material godot/bocage.gdshader or set Vertex Color > Use as Albedo", "models are low-poly and flat shaded on purpose; there are no textures", "exit 85 means a bad value in your file (the message names the line), 92 a missing file, 91 cannot write", "free for noncommercial use; commercial use needs a licence: javi@intrane.fr"}) + ","
+    g = g + "\"version\":" + json(version()) + ",\"see_also\":" + jarr([]string{"help-json", "version", "presets"}) + "}"
+    println("{\"ok\":true,\"version\":" + json(version()) + ",\"guide\":" + g + "}")
+}
+
+func help_json() {
+    j := "{\"ok\":true,\"tool\":\"bocage\",\"version\":" + json(version()) + ",\"output\":\"json\",\"commands\":{"
+    j = j + "\"make\":{\"args\":[\"FILE\"],\"flags\":[\"--out DIR\",\"--only NAME\",\"--variants N\"],\"auth\":false},"
+    j = j + "\"presets\":{\"args\":[],\"auth\":false},\"guide\":{\"args\":[],\"flags\":[\"--human\"],\"auth\":false},\"help-json\":{\"args\":[],\"auth\":false},\"version\":{\"args\":[],\"auth\":false},"
+    j = j + "\"telemetry\":{\"args\":[],\"flags\":[\"--off\",\"--on\"],\"auth\":false},\"update\":{\"args\":[],\"flags\":[\"--check\",\"--force\"],\"auth\":false},"
+    j = j + "\"install\":{\"args\":[],\"flags\":[\"--prefix DIR\"],\"auth\":false},\"uninstall\":{\"args\":[],\"flags\":[\"--prefix DIR\"],\"auth\":false}},"
+    j = j + "\"exit_codes\":{\"0\":\"success\",\"80\":\"invalid arguments\",\"85\":\"invalid value in the spec file\",\"90\":\"resource unavailable\",\"91\":\"cannot write\",\"92\":\"file not found or nothing to make\",\"100\":\"external or network error (update)\",\"110\":\"internal error\"},"
+    j = j + "\"env\":[\"BOCAGE_TELEMETRY=0\",\"DO_NOT_TRACK=1\"],\"see_also\":[\"guide\",\"version\",\"presets\"]}"
+    println(j)
+}
+
+func mkdir_all(d) {
+    parts := split(d, "/")
+    cur := ""
+    if index(d, "/") == 0 { cur = "/" }
+    i := 0
+    for i < len(parts) {
+        if len(parts[i]) > 0 {
+            cur = cur + parts[i]
+            mkdir(cur)
+            cur = cur + "/"
+        }
+        i = i + 1
+    }
+}
+
+func words(line) (out) {
+    out = []string{}
+    for _, w := range split(line, " ") {
+        if len(w) > 0 { out = append(out, w) }
+    }
+}
+
+func num(s, ln) (f) {
+    f = parse_float(s)
+    if f == 0.0 && index(s, "0") < 0 { die(85, "line " + str(ln) + ": not a number: " + s) }
+}
+
+// single-number keys and the internal names they set
+func key_alias(k) (a) {
+    a = ""
+    if k == "height" || k == "size" || k == "spread" || k == "density" || k == "lean" || k == "leaf" || k == "kids" || k == "depth" || k == "trunk" || k == "tiers" || k == "seed" || k == "lods" { a = k }
+    if k == "amp" || k == "flat" || k == "strata" || k == "smooth" || k == "moss" || k == "lvl" || k == "sx" || k == "sy" || k == "sz" || k == "freq" || k == "cvar" || k == "n" { a = k }
+}
+
+func parse_specs(src) (out) {
+    out = []Spec{}
+    ln := 0
+    for _, raw := range split(src, "\n") {
+        ln = ln + 1
+        line := raw
+        cut := index(line, "#")
+        if cut >= 0 { line = substr(line, 0, cut) }
+        w := words(line)
+        if len(w) == 0 { continue }
+        if w[0] == "rock" || w[0] == "tree" || w[0] == "bush" {
+            if len(w) < 2 { die(85, "line " + str(ln) + ": " + w[0] + " needs a name") }
+            if index(w[1], "/") >= 0 || index(w[1], ".") == 0 { die(85, "line " + str(ln) + ": bad name " + w[1]) }
+            sp := Spec{kind: w[0], name: w[1], preset: w[1], kv: make(map[string]float)}
+            if !known(w[0], w[1]) { sp.preset = "" }
+            out = append(out, sp)
+            continue
+        }
+        if len(out) == 0 { die(85, "line " + str(ln) + ": expected 'rock NAME', 'tree NAME' or 'bush NAME', got " + w[0]) }
+        sp := out[len(out) - 1]
+        k := w[0]
+        if k == "preset" {
+            if len(w) < 2 { die(85, "line " + str(ln) + ": preset needs a name") }
+            if !known(sp.kind, w[1]) { die(85, "line " + str(ln) + ": no " + sp.kind + " preset " + w[1] + " (bocage presets)") }
+            sp.preset = w[1]
+            out[len(out) - 1] = sp
+            continue
+        }
+        if k == "color" || k == "bark" {
+            if len(w) < 4 { die(85, "line " + str(ln) + ": " + k + " needs R G B") }
+            r := num(w[1], ln)
+            g := num(w[2], ln)
+            b := num(w[3], ln)
+            if r < 0.0 || r > 1.0 || g < 0.0 || g > 1.0 || b < 0.0 || b > 1.0 { die(85, "line " + str(ln) + ": colour components are 0..1") }
+            if k == "bark" {
+                spec_set(sp, "br", r)
+                spec_set(sp, "bg", g)
+                spec_set(sp, "bb", b)
+            } else if sp.kind == "rock" {
+                spec_set(sp, "cr", r)
+                spec_set(sp, "cg", g)
+                spec_set(sp, "cb", b)
+            } else {
+                spec_set(sp, "lr", r)
+                spec_set(sp, "lg", g)
+                spec_set(sp, "lb", b)
+            }
+            continue
+        }
+        a := key_alias(k)
+        if len(a) == 0 { die(85, "line " + str(ln) + ": unknown key " + k) }
+        if len(w) < 2 { die(85, "line " + str(ln) + ": " + k + " needs a value") }
+        spec_set(sp, a, num(w[1], ln))
+    }
+    for _, sp := range out {
+        if len(sp.preset) == 0 { die(85, "no preset for " + sp.kind + " " + sp.name + " (add `preset P`; bocage presets lists them)") }
+    }
+}
+
+func name_seed(s) (n) {
+    b := bytes(s)
+    n = 7
+    i := 0
+    for i < len(b) {
+        n = (n * 31 + byte_at(b, i)) % 1000003
+        i = i + 1
+    }
+}
+
+func fnum(v) (s) { s = str(float(int(v * 100.0 + 0.5)) / 100.0) }
+
+func make_model(sp, base, dir, seed) (json_out) {
+    lods := 3
+    if sp.kv["has_lods"] == 1.0 { lods = int(sp.kv["lods"]) }
+    if lods < 1 || lods > 3 { die(85, sp.name + ": lods is 1..3") }
+    files := ""
+    lj := ""
+    wx := 0.0
+    wy := 0.0
+    wz := 0.0
+    lod := 0
+    for lod < lods {
+        m := gen_model(sp, lod, seed)
+        if mesh_full(m) == 1 { die(110, sp.name + ": model too large (lower depth, kids or lvl)") }
+        fn := base + ".glb"
+        if lod > 0 { fn = base + ".lod" + str(lod) + ".glb" }
+        if write_glb(dir + "/" + fn, base, m) == 0 { die(91, "cannot write " + dir + "/" + fn) }
+        x0, y0, z0, x1, y1, z1 := mesh_bounds(m)
+        if lod == 0 {
+            wx = x1 - x0
+            wy = y1
+            wz = z1 - z0
+        }
+        if len(files) > 0 {
+            files = files + ","
+            lj = lj + ","
+        }
+        files = files + json(fn)
+        lj = lj + "{\"lod\":" + str(lod) + ",\"file\":" + json(fn) + ",\"triangles\":" + str(mesh_count(m) / 3) + "}"
+        free(m)
+        lod = lod + 1
+    }
+    big := wy
+    if wx > big { big = wx }
+    if wz > big { big = wz }
+    json_out = "{\"name\":" + json(base) + ",\"kind\":" + json(sp.kind) + ",\"preset\":" + json(sp.preset) + ",\"seed\":" + str(seed) + ",\"width\":" + fnum(wx) + ",\"depth\":" + fnum(wz) + ",\"height\":" + fnum(wy) + ",\"lod_distance_m\":[" + fnum(big * 12.0) + "," + fnum(big * 30.0) + "],\"files\":[" + files + "],\"lods\":[" + lj + "]}"
+}
+
+func cmd_make(a) {
+    if len(a) < 3 { die(80, "usage: bocage make FILE [--out DIR] [--only NAME] [--variants N]") }
+    file := a[2]
+    dir := "."
+    only := ""
+    variants := 1
+    i := 3
+    for i < len(a) {
+        if a[i] == "--out" && i + 1 < len(a) { dir = a[i + 1] } else if a[i] == "--only" && i + 1 < len(a) { only = a[i + 1] } else if a[i] == "--variants" && i + 1 < len(a) {
+            variants = parse_int(a[i + 1])
+            if variants < 1 || variants > 64 { die(80, "--variants is 1..64") }
+        } else { die(80, "unexpected argument " + a[i]) }
+        i = i + 2
+    }
+    src := read_file(file)
+    if len(src) == 0 { die(92, "cannot read " + file) }
+    specs := parse_specs(src)
+    mkdir_all(dir)
+    out := ""
+    for _, sp := range specs {
+        if len(only) > 0 && sp.name != only { continue }
+        seed := name_seed(sp.name)
+        if sp.kv["has_seed"] == 1.0 { seed = int(sp.kv["seed"]) }
+        v := 0
+        for v < variants {
+            base := sp.name
+            if variants > 1 { base = sp.name + "_" + str(v + 1) }
+            if len(out) > 0 { out = out + "," }
+            out = out + make_model(sp, base, dir, seed + v * 7919)
+            v = v + 1
+        }
+    }
+    if len(out) == 0 { die(92, "nothing to make") }
+    println("{\"ok\":true,\"data\":[" + out + "]}")
+    tel_report(0)
+}
+
+func cmd_presets() {
+    out := ""
+    for _, kind := range []string{"rock", "tree", "bush"} {
+        for _, n := range presets_of(kind) {
+            if len(out) > 0 { out = out + "," }
+            out = out + "{\"kind\":" + json(kind) + ",\"name\":" + json(n) + "}"
+        }
+    }
+    println("{\"ok\":true,\"data\":[" + out + "]}")
+}
+
+func main() {
+    a := args()
+    if len(a) < 2 || a[1] == "help" || a[1] == "--help" {
+        for _, l := range guide_lines() { println(l) }
+        return
+    }
+    if a[1] == "guide" {
+        guide(len(a) > 2 && a[2] == "--human")
+        return
+    }
+    if a[1] == "help-json" { help_json() return }
+    if a[1] == "version" || a[1] == "--version" {
+        println("{\"tool\":\"bocage\",\"version\":" + json(version()) + "}")
+        return
+    }
+    if a[1] == "telemetry" { cmd_telemetry() return }
+    if a[1] == "update" { cmd_update() return }
+    if a[1] == "install" { cmd_install() return }
+    if a[1] == "uninstall" { cmd_uninstall() return }
+    if a[1] == "presets" { cmd_presets() return }
+    if a[1] != "make" { die(80, "unknown command " + a[1]) }
+    cmd_make(a)
+}

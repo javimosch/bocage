@@ -1,0 +1,78 @@
+// glb: write one mesh (see geom.src) as a binary glTF 2.0 file with POSITION, NORMAL, COLOR_0 (albedo) and TEXCOORD_0 (u = wind weight, v = random).
+
+func mesh_bounds(m) (x0, y0, z0, x1, y1, z1) {
+    n := mesh_count(m)
+    x0 = 1000000.0
+    y0 = 1000000.0
+    z0 = 1000000.0
+    x1 = 0.0 - 1000000.0
+    y1 = 0.0 - 1000000.0
+    z1 = 0.0 - 1000000.0
+    i := 0
+    for i < n {
+        o := 16 + i * 44
+        x := peek_f32(m, o)
+        y := peek_f32(m, o + 4)
+        z := peek_f32(m, o + 8)
+        if x < x0 { x0 = x }
+        if y < y0 { y0 = y }
+        if z < z0 { z0 = z }
+        if x > x1 { x1 = x }
+        if y > y1 { y1 = y }
+        if z > z1 { z1 = z }
+        i = i + 1
+    }
+}
+
+func f3(a, b, c) (s) { s = "[" + str(a) + "," + str(b) + "," + str(c) + "]" }
+
+func pad4(n) (p) { p = (n + 3) / 4 * 4 }
+
+func write_glb(path, name, m) (ok) {
+    ok = 0
+    n := mesh_count(m)
+    if n < 3 { return }
+    x0, y0, z0, x1, y1, z1 := mesh_bounds(m)
+    blen := n * 44
+    j := "{\"asset\":{\"version\":\"2.0\",\"generator\":\"bocage\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+    j = j + "\"nodes\":[{\"mesh\":0,\"name\":" + json(name) + "}],"
+    j = j + "\"meshes\":[{\"name\":" + json(name) + ",\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"COLOR_0\":2,\"TEXCOORD_0\":3},\"material\":0,\"mode\":4}]}],"
+    j = j + "\"materials\":[{\"name\":\"bocage\",\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1],\"metallicFactor\":0,\"roughnessFactor\":0.92}}],"
+    j = j + "\"buffers\":[{\"byteLength\":" + str(blen) + "}],"
+    j = j + "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + str(blen) + ",\"byteStride\":44,\"target\":34962}],"
+    j = j + "\"accessors\":["
+    j = j + "{\"bufferView\":0,\"byteOffset\":0,\"componentType\":5126,\"count\":" + str(n) + ",\"type\":\"VEC3\",\"min\":" + f3(x0, y0, z0) + ",\"max\":" + f3(x1, y1, z1) + "},"
+    j = j + "{\"bufferView\":0,\"byteOffset\":12,\"componentType\":5126,\"count\":" + str(n) + ",\"type\":\"VEC3\"},"
+    j = j + "{\"bufferView\":0,\"byteOffset\":24,\"componentType\":5126,\"count\":" + str(n) + ",\"type\":\"VEC3\"},"
+    j = j + "{\"bufferView\":0,\"byteOffset\":36,\"componentType\":5126,\"count\":" + str(n) + ",\"type\":\"VEC2\"}]}"
+    // authored colours are sRGB; glTF vertex colours are linear
+    i := 0
+    for i < n {
+        o := 16 + i * 44 + 24
+        poke_f32(m, o, pow(peek_f32(m, o), 2.2))
+        poke_f32(m, o + 4, pow(peek_f32(m, o + 4), 2.2))
+        poke_f32(m, o + 8, pow(peek_f32(m, o + 8), 2.2))
+        i = i + 1
+    }
+    jb := bytes(j)
+    jl := pad4(len(jb))
+    total := 12 + 8 + jl + 8 + blen
+    h := alloc(20 + jl + 8)
+    poke_u32(h, 0, 1179937895)
+    poke_u32(h, 4, 2)
+    poke_u32(h, 8, total)
+    poke_u32(h, 12, jl)
+    poke_u32(h, 16, 1313821514)
+    i = 0
+    for i < jl {
+        poke_u8(h, 20 + i, 32)
+        i = i + 1
+    }
+    poke_bytes(h, 20, jb)
+    poke_u32(h, 20 + jl, blen)
+    poke_u32(h, 24 + jl, 5130562)
+    if write_file_bytes(path, ptr_bytes(h, 20 + jl + 8)) < 0 { free(h) return }
+    free(h)
+    if write_file_at(path, 20 + jl + 8, ptr_bytes(m + 16, blen)) < 0 { return }
+    ok = 1
+}
